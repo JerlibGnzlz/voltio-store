@@ -72,8 +72,8 @@ ${reviews.map((v) => html`<div class="review"><strong>${'★'.repeat(v.rating)}$
 ${ctx.user
     ? (mine ? html`<p class="muted">Ya publicaste una reseña para este producto.</p>`
       : html`<h3>Escribe tu reseña</h3><form method="post" action="/products/${p.id}/reviews">${csrfField(ctx)}
-<label for="rating">Puntuación</label><select id="rating" name="rating">${[5, 4, 3, 2, 1].map((n) => html`<option value="${n}">${n}</option>`)}</select>
-<label for="body">Comentario</label><textarea id="body" name="body" rows="4" maxlength="1000" required></textarea>
+<label for="rating">Puntuación</label><select id="rating" name="rating" required>${[5, 4, 3, 2, 1].map((n) => html`<option value="${n}">${n}</option>`)}</select>
+<label for="body">Comentario</label><textarea id="body" name="body" rows="4" minlength="3" maxlength="1000" required></textarea><p class="hint">Entre 3 y 1000 caracteres.</p>
 <p><button type="submit">Publicar reseña</button></p></form>`)
     : html`<p><a href="/login">Inicia sesión</a> para publicar una reseña.</p>`}</section>`);
   });
@@ -82,9 +82,12 @@ ${ctx.user
     const id = parseId(ctx.params.id);
     if (!id || !db.prepare('SELECT 1 FROM products WHERE id = ?').get(id)) return ctx.notFound();
     const rating = intRange(ctx.body.rating, 1, 5);
-    const body = text(ctx.body.body, { min: 1, max: 1000, multiline: true });
+    const body = text(ctx.body.body, { min: 3, max: 1000, multiline: true });
     if (!rating || !body) {
-      ctx.flash('error', 'La reseña debe tener una puntuación (1-5) y un texto de hasta 1000 caracteres.');
+      const len = typeof ctx.body.body === 'string' ? ctx.body.body.trim().length : 0;
+      ctx.flash('error', !rating ? 'Elige una puntuación de 1 a 5.'
+        : len < 3 ? 'Escribe un comentario de al menos 3 caracteres.'
+          : len > 1000 ? 'El comentario no puede superar 1000 caracteres.' : 'El comentario contiene caracteres no permitidos.');
       return ctx.redirect(`/products/${id}`);
     }
     try {

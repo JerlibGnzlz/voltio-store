@@ -14,7 +14,7 @@ ${c.items.length === 0 ? html`<p>Tu carrito está vacío. <a href="/">Ver catál
 ${c.items.map((i) => html`<tr><td><a href="/products/${i.id}">${i.name}</a>${i.qty > i.stock ? html`<br><span class="muted">Stock disponible: ${i.stock}</span>` : ''}</td>
 <td>${money(i.price)}</td>
 <td><form method="post" action="/cart/update" class="inline">${csrfField(ctx)}<input type="hidden" name="product_id" value="${i.id}">
-<input class="qty" type="number" name="qty" min="1" max="99" value="${i.qty}" aria-label="Cantidad de ${i.name}"><button type="submit" class="secondary">Actualizar</button></form></td>
+<input class="qty" type="number" name="qty" min="1" max="99" step="1" required value="${i.qty}" aria-label="Cantidad de ${i.name}"><button type="submit" class="secondary">Actualizar</button></form></td>
 <td>${money(i.price * i.qty)}</td>
 <td><form method="post" action="/cart/remove" class="inline">${csrfField(ctx)}<input type="hidden" name="product_id" value="${i.id}"><button type="submit" class="danger">Quitar</button></form></td></tr>`)}
 </tbody></table>
@@ -22,7 +22,7 @@ ${c.items.map((i) => html`<tr><td><a href="/products/${i.id}">${i.name}</a>${i.q
 ${c.coupon ? html`<p>Cupón <strong>${c.coupon.code}</strong> aplicado (−${c.coupon.percent}%).
 <form method="post" action="/cart/coupon/remove" class="inline">${csrfField(ctx)}<button type="submit" class="secondary">Quitar cupón</button></form></p>`
     : html`${c.couponError ? html`<p class="flash error">${c.couponError}</p>` : ''}<form method="post" action="/cart/coupon">${csrfField(ctx)}
-<label for="code">Código de descuento</label><input id="code" name="code" maxlength="32" autocomplete="off" required>
+<label for="code">Código de descuento</label><input id="code" name="code" minlength="3" maxlength="32" pattern="[A-Za-z0-9_\\-]{3,32}" title="3 a 32 caracteres: letras, números, guion y guion bajo" autocomplete="off" required>
 <p><button type="submit">Aplicar</button></p></form>`}
 <p>Subtotal: ${money(c.subtotal)}</p>${c.discount ? html`<p>Descuento: −${money(c.discount)}</p>` : ''}
 <p class="price">Total: ${money(c.total)}</p><p class="muted">El total lo calcula el servidor al pagar.</p>
