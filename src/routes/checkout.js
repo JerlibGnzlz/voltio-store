@@ -6,6 +6,10 @@ import { applyPaymentEvent, verifySignature, notifyWebhook, sandboxCardResult } 
 import { allow } from '../lib/ratelimit.js';
 import { log } from '../lib/log.js';
 import { csrfField } from '../views/layout.js';
+import { config } from '../config.js';
+import { createCheckoutSession, handleStripeEvent } from '../lib/stripe.js';
+import { releaseOrder } from '../lib/orders.js';
+import { UserError } from '../lib/errors.js';
 
 export default function (r) {
   r.get('/checkout', (ctx) => {
@@ -20,14 +24,24 @@ ${okAddr ? html`<p>${u.name}<br>${u.street}<br>${u.city}, ${u.state} ${u.zip}<br
 <h2>Productos</h2><ul>${c.items.map((i) => html`<li>${i.qty} × ${i.name} — ${money(i.price * i.qty)}</li>`)}</ul>
 <p>Subtotal: ${money(c.subtotal)}</p>${c.discount ? html`<p>Descuento (${c.coupon.code}): −${money(c.discount)}</p>` : ''}
 <p class="price">Total a pagar: ${money(c.total)}</p>
-${okAddr ? html`<form method="post" action="/checkout">${csrfField(ctx)}<button type="submit">Pagar con la pasarela sandbox</button></form>` : ''}`);
+${okAddr ? html`<form method="post" action="/checkout">${csrfField(ctx)}<button type="submit">${config.stripe ? 'Pagar con tarjeta (Stripe)' : 'Pagar con la pasarela sandbox'}</button></form>` : ''}`);
   });
 
-  r.post('/checkout', (ctx) => {
+  r.post('/checkout', async (ctx) => {
     if (!allow(`checkout:${ctx.user.id}`, 10, 10 * 60 * 1000)) return ctx.text(429, 'Demasiados intentos.');
     // El importe sale del carrito en la BD, nunca del formulario.
     const { orderId, ref } = createOrderFromCart(ctx.user.id);
     log('order.created', { orderId, userId: ctx.user.id });
+    if (config.stripe) {
+      try {
+        const amount = db.prepare('SELECT amount_cents FROM payments WHERE ref = ?').get(ref).amount_cents;
+        const url = await createCheckoutSession({ orderId, ref, amountCents: amount });
+        return ctx.send(303, '', { Location: url });
+      } catch (e) {
+        releaseOrder(orderId, 'failed'); // devuelve stock y cupón
+        throw e instanceof UserError ? e : new UserError('No se pudo iniciar el pago.');
+      }
+    }
     ctx.redirect(`/sandbox/pay/${ref}`);
   });
 
@@ -36,6 +50,7 @@ ${okAddr ? html`<form method="post" action="/checkout">${csrfField(ctx)}<button 
     ? db.prepare('SELECT * FROM payments WHERE ref = ?').get(ref) : null);
 
   r.get('/sandbox/pay/:ref', { public: true }, (ctx) => {
+    if (config.stripe) return ctx.notFound();
     const p = getPayment(ctx.params.ref);
     if (!p) return ctx.notFound();
     ctx.page(200, 'Pasarela sandbox', html`<section class="narrow sandbox"><h1>Pasarela de pago (SANDBOX)</h1>
@@ -51,6 +66,7 @@ ${p.status !== 'pending' ? html`<p>Este pago ya fue procesado.</p><p><a href="/o
   });
 
   r.post('/sandbox/pay/:ref', { public: true }, async (ctx) => {
+    if (config.stripe) return ctx.notFound();
     const p = getPayment(ctx.params.ref);
     if (!p) return ctx.notFound();
     if (!allow(`gw:${ctx.ip}`, 20, 10 * 60 * 1000)) return ctx.text(429, 'Demasiados intentos.');
@@ -65,6 +81,7 @@ ${p.status !== 'pending' ? html`<p>Este pago ya fue procesado.</p><p><a href="/o
 
   // Webhook servidor-a-servidor: única vía para pasar una orden a "paid".
   r.post('/webhooks/payments', { public: true, raw: true }, (ctx) => {
+    if (config.stripe) return ctx.notFound(); // con Stripe solo se aceptan eventos de Stripe
     if (!verifySignature(ctx.rawBody, ctx.req.headers['x-signature'])) {
       log('webhook.bad_signature', { ip: ctx.ip });
       return ctx.text(401, 'firma inválida');
@@ -72,6 +89,19 @@ ${p.status !== 'pending' ? html`<p>Este pago ya fue procesado.</p><p><a href="/o
     let evt;
     try { evt = JSON.parse(ctx.rawBody); } catch { return ctx.text(400, 'json inválido'); }
     const out = applyPaymentEvent({ ref: evt?.ref, status: evt?.status, amount: evt?.amount });
+    ctx.text(out.code, out.msg);
+  });
+
+  // Webhook de Stripe: firma verificada con el secreto "whsec_" antes de confiar en el contenido.
+  r.post('/webhooks/stripe', { public: true, raw: true, rawLimit: 64 * 1024 }, (ctx) => {
+    if (!config.stripe) return ctx.notFound();
+    if (!verifySignature(ctx.rawBody, ctx.req.headers['stripe-signature'], config.stripe.webhookSecret)) {
+      log('webhook.bad_signature', { ip: ctx.ip, provider: 'stripe' });
+      return ctx.text(400, 'firma inválida');
+    }
+    let evt;
+    try { evt = JSON.parse(ctx.rawBody); } catch { return ctx.text(400, 'json inválido'); }
+    const out = handleStripeEvent(evt);
     ctx.text(out.code, out.msg);
   });
 }

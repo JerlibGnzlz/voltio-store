@@ -10,12 +10,15 @@ export function signPayload(rawBody, t = Math.floor(Date.now() / 1000)) {
   return `t=${t},v1=${v1}`;
 }
 
-export function verifySignature(rawBody, header) {
-  const m = /^t=(\d{1,12}),v1=([a-f0-9]{64})$/.exec(String(header || ''));
-  if (!m) return false;
-  if (Math.abs(Date.now() / 1000 - Number(m[1])) > 300) return false; // anti-replay: 5 min
-  const expected = crypto.createHmac('sha256', config.webhookSecret).update(`${m[1]}.${rawBody}`).digest();
-  return crypto.timingSafeEqual(expected, Buffer.from(m[2], 'hex'));
+/** Verifica firmas con formato "t=...,v1=..." (el mismo esquema que usa Stripe; admite varias v1). */
+export function verifySignature(rawBody, header, secret = config.webhookSecret) {
+  const parts = String(header || '').split(',').map((p) => p.trim());
+  const t = parts.find((p) => p.startsWith('t='))?.slice(2);
+  const sigs = parts.filter((p) => p.startsWith('v1=')).map((p) => p.slice(3));
+  if (!t || !/^\d{1,12}$/.test(t) || sigs.length === 0 || sigs.length > 5) return false;
+  if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false; // anti-replay: 5 min
+  const expected = crypto.createHmac('sha256', secret).update(`${t}.${rawBody}`).digest();
+  return sigs.some((s) => /^[a-f0-9]{64}$/.test(s) && crypto.timingSafeEqual(expected, Buffer.from(s, 'hex')));
 }
 
 /**

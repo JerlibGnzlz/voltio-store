@@ -30,12 +30,13 @@ const router = new Router();
 router.get('/healthz', { public: true }, (ctx) => ctx.text(200, 'ok'));
 
 // CSP estricta: la app no usa JavaScript ni estilos en línea.
-const CSP = "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'";
+// Con Stripe, el POST /checkout redirige a checkout.stripe.com y CSP aplica form-action también a esa redirección.
+const CSP = `default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'${config.stripe ? ' https://checkout.stripe.com' : ''}; base-uri 'none'; frame-ancestors 'none'; object-src 'none'`;
 function securityHeaders(res) {
   res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -167,7 +168,7 @@ async function handle(req, res) {
     if (req.method === 'POST') {
       const type = String(req.headers['content-type'] || '');
       if (route.opts.raw) {
-        ctx.rawBody = (await readBody(req, 8 * 1024)).toString('utf8');
+        ctx.rawBody = (await readBody(req, route.opts.rawLimit || 8 * 1024)).toString('utf8');
       } else {
         // Defensa en profundidad contra CSRF: Origin / Sec-Fetch-Site además del token.
         const origin = req.headers.origin;

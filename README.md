@@ -46,7 +46,28 @@ npm start        # http://127.0.0.1:3000
 
 En desarrollo, la primera vez se crea el administrador `admin@voltio.local` con una **contraseña aleatoria que se imprime una sola vez** en la consola. Los datos se guardan en `data/` (SQLite e imágenes subidas), que no se versiona.
 
-## Pasarela de pago sandbox
+## Pagos
+
+La app soporta dos modos. Si defines `STRIPE_SECRET_KEY` se usa **Stripe**. Si no, la **pasarela sandbox** integrada.
+
+### Stripe (modo de pruebas o real)
+
+El cliente paga en **Stripe Checkout** (página alojada), así que los datos de tarjeta nunca llegan a este servidor. La orden pasa a *Pagada* solo cuando llega el webhook firmado `checkout.session.completed` a `POST /webhooks/stripe`, con `payment_status=paid`, moneda USD e importe igual al de la orden.
+
+1. Crea una cuenta en Stripe y activa el modo de pruebas.
+2. Copia la clave secreta de prueba (`sk_test_...`) en Developers → API keys.
+3. Registra un endpoint en Developers → Webhooks con la URL `https://TU-DOMINIO/webhooks/stripe` y los eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` y `checkout.session.expired`. Copia su secreto (`whsec_...`).
+4. Define las variables en el servidor (nunca en el repositorio):
+
+```bash
+STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... APP_URL=https://TU-DOMINIO npm start
+```
+
+En local puedes reenviar los eventos con la CLI de Stripe: `stripe listen --forward-to localhost:3000/webhooks/stripe` (te muestra el `whsec_` que debes usar). Tarjeta de prueba: `4242 4242 4242 4242`, cualquier fecha futura y CVC.
+
+En modo Stripe, la pasarela sandbox y su webhook quedan desactivados (responden 404).
+
+### Pasarela sandbox (sin claves)
 
 Simula un proveedor externo. No se realizan cobros reales ni se guardan datos de tarjeta.
 
@@ -90,7 +111,10 @@ El navegador no puede marcar una orden como pagada. Si el pago falla o la orden 
 | `TRUST_PROXY` | `1` si hay un proxy propio delante (usa `X-Forwarded-For`) | `0` |
 | `COOKIE_SECURE` | Fuerza el atributo `Secure` | `1` en producción |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Primer administrador (contraseña de al menos 12 caracteres). **Obligatorias en producción** | aleatoria en desarrollo |
-| `PAYMENT_WEBHOOK_SECRET` | Firma de webhooks (al menos 32 caracteres) | aleatoria por proceso |
+| `PAYMENT_WEBHOOK_SECRET` | Firma de webhooks de la pasarela sandbox (al menos 32 caracteres) | aleatoria por proceso |
+| `STRIPE_SECRET_KEY` | Clave secreta de Stripe (`sk_test_...`). Activa el modo Stripe | sin definir |
+| `STRIPE_WEBHOOK_SECRET` | Secreto del endpoint de webhook (`whsec_...`). Obligatorio con Stripe | sin definir |
+| `APP_URL` | URL pública de la tienda (`https://...`). Obligatoria con Stripe | sin definir |
 | `SEED_DEMO` | `0` para no cargar productos ni cupones de demostración | `1` |
 | `DATA_DIR` | Carpeta de datos | `./data` |
 
@@ -124,7 +148,7 @@ public/              # CSS e imágenes de demostración
 - El límite de tasa está en memoria de un solo proceso, y SQLite sirve para una instancia. Para escalar hay que usar Redis y PostgreSQL.
 - `node:sqlite` aún está en desarrollo activo: fija la versión de Node al desplegar.
 - No hay verificación de email ni recuperación de contraseña. Si se agregan, usa tokens aleatorios de un solo uso con caducidad.
-- Antes de producción real: pasarela real con checkout alojado, WAF o CDN, MFA para administradores y logs centralizados.
+- Antes de producción real: cambiar Stripe a claves reales, WAF o CDN, MFA para administradores y logs centralizados.
 
 ## Licencia
 
