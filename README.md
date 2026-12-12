@@ -132,6 +132,14 @@ PAYMENT_WEBHOOK_SECRET='<mínimo 32 caracteres>' npm start
 - No subas credenciales al repositorio: usa el gestor de secretos de tu plataforma.
 - Respalda la carpeta `data/`.
 
+### Render (despliegue rápido)
+
+1. En [Render](https://dashboard.render.com/blueprints) elige **New → Blueprint** y conecta este repositorio.
+2. Render lee `render.yaml` y te pide `ADMIN_EMAIL` y `ADMIN_PASSWORD` (mínimo 12 caracteres). `PAYMENT_WEBHOOK_SECRET` se genera solo.
+3. Al terminar tendrás una URL `https://...onrender.com` con HTTPS.
+
+En el plan gratuito el disco es temporal: los datos se borran al reiniciar (el admin y los productos de demostración se recrean). Para conservarlos, usa un plan de pago con un disco en `/var/data` y `DATA_DIR=/var/data`.
+
 ## Estructura
 
 ```

@@ -1,0 +1,25 @@
+# Render Blueprint: despliegue con un clic desde https://dashboard.render.com/blueprints
+# Los secretos NO viven en este archivo: Render los pide al crear el servicio.
+services:
+  - type: web
+    name: voltio-store
+    runtime: node
+    plan: free
+    buildCommand: echo "sin dependencias que instalar"
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ADMIN_EMAIL
+        sync: false # Render te lo pregunta al crear el servicio
+      - key: ADMIN_PASSWORD
+        sync: false # Mínimo 12 caracteres, única para este proyecto
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true # Render genera un valor aleatorio
