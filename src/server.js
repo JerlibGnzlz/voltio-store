@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { config } from './config.js';
 import { db } from './lib/db.js';
 import { Router } from './lib/router.js';
@@ -76,10 +77,23 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks);
 }
 
+/**
+ * IP del cliente. Con proxy propio, X-Forwarded-For se lee DESDE LA DERECHA: cada proxy añade al final la IP
+ * de quien le habló, así que las entradas de la izquierda las puede inventar el cliente y NO se usan.
+ * Si hay menos entradas que proxies configurados, se usa la IP del socket (falla hacia "compartida", no hacia "falsificable").
+ */
+function clientIp(req) {
+  const sock = req.socket.remoteAddress || 'unknown';
+  if (!config.trustProxy) return sock;
+  const parts = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const candidate = parts[parts.length - config.trustProxyHops];
+  return candidate && net.isIP(candidate) ? candidate : sock;
+}
+
 function makeCtx(req, res, url) {
   const ctx = {
     req, res, url, params: {}, body: Object.create(null), files: Object.create(null), user: null, session: null, rawBody: '',
-    ip: (config.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress || 'unknown',
+    ip: clientIp(req),
     query: url.searchParams,
   };
   ctx.send = (status, body, headers = {}) => {
@@ -142,7 +156,7 @@ async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     ctx = makeCtx(req, res, url);
 
-    if (!allow(`g:${ctx.ip}`, 300, 60_000)) return ctx.text(429, 'Demasiadas solicitudes');
+    if (!allow(`g:${ctx.ip}`, 600, 60_000)) return ctx.text(429, 'Demasiadas solicitudes');
     if (!['GET', 'HEAD', 'POST'].includes(req.method)) return ctx.send(405, 'Método no permitido', { Allow: 'GET, HEAD, POST' });
 
     const p = url.pathname;

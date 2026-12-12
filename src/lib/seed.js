@@ -42,9 +42,8 @@ export async function seed() {
     });
     const ins = db.prepare('INSERT OR IGNORE INTO coupons (code,percent,active,expires_at,max_uses) VALUES (?,?,?,?,?)');
     ins.run('BIENVENIDO10', 10, 1, null, null);
-    ins.run('VERANO25', 25, 1, null, 1000);
     ins.run('EXPIRADO50', 50, 1, Date.now() - 86_400_000, null);
-    console.log('Datos de demostración cargados (cupones: BIENVENIDO10, VERANO25, EXPIRADO50).');
+    console.log('Datos de demostración cargados (cupones: BIENVENIDO10 y EXPIRADO50).');
   }
 
   if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {

@@ -21,6 +21,10 @@ export function createOrderFromCart(userId) {
   return tx(() => {
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     if (!addressComplete(user)) throw new UserError('Completa tu dirección de envío en el perfil antes de pagar.');
+    const pending = db.prepare("SELECT COUNT(*) n FROM orders WHERE user_id = ? AND status = 'pending'").get(userId).n;
+    if (pending >= config.maxPendingOrdersPerUser) {
+      throw new UserError('Tienes pagos pendientes. Complétalos o cancélalos desde "Mis pedidos" antes de crear otro.');
+    }
     const cart = getCart(userId);
     if (!cart.items.length) throw new UserError('Tu carrito está vacío.');
     for (const i of cart.items) {

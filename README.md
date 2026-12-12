@@ -32,7 +32,7 @@ Tienda en línea de tecnología y accesorios (audio, periféricos, pantallas, en
 | 9 | Reseñas de productos con texto libre | `/products/:id` |
 | 10 | Panel admin: CRUD de productos con imagen, precios y todos los pedidos | `/admin` |
 
-**Cupones de demostración:** `BIENVENIDO10` (10 %), `VERANO25` (25 %). `EXPIRADO50` está expirado y se rechaza.
+**Cupones de demostración:** `BIENVENIDO10` (10 %). `EXPIRADO50` está expirado y se rechaza. Los cupones de campañas reales no deben guardarse en el repositorio.
 
 ## Inicio rápido
 
@@ -95,7 +95,7 @@ El navegador no puede marcar una orden como pagada. Si el pago falla o la orden 
 | **A04** Diseño inseguro | Precios, totales, cupones y stock solo en el servidor, en centavos enteros. Stock reservado en transacción atómica. Límites de tasa. |
 | **A05** Configuración | CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP y CORP. Sin cabeceras `Server` ni `X-Powered-By`. Errores sin trazas. Sin credenciales por defecto. Solo GET, HEAD y POST. |
 | **A06** Componentes vulnerables | Cero dependencias de terceros. |
-| **A07** Autenticación | Mensajes genéricos, tiempo constante, 5 intentos por 15 min por IP y email, nueva sesión al entrar (anti-fixation), logout que destruye la sesión, expiración por inactividad (2 h) y absoluta (12 h), cookie `HttpOnly; SameSite=Lax`. |
+| **A07** Autenticación | Mensajes genéricos, tiempo constante, 5 intentos por 15 min por IP y email, 20 fallos por cuenta (independiente de la IP), registro con respuesta idéntica exista o no el correo, nueva sesión al entrar (anti-fixation), logout que destruye la sesión, expiración por inactividad (2 h) y absoluta (12 h), cookie `HttpOnly; SameSite=Lax`. |
 | **A08** Integridad | Webhook firmado e idempotente. Token CSRF por sesión y validación de `Origin` y `Sec-Fetch-Site` en cada POST. |
 | **A09** Registro y monitoreo | Log JSON de login, fallos, 403, CSRF, cambios de precio y pagos. Nunca se registran contraseñas ni tarjetas. |
 | **A10** SSRF | La única petición saliente va a la URL interna fija del propio servidor. |
@@ -109,6 +109,7 @@ El navegador no puede marcar una orden como pagada. Si el pago falla o la orden 
 | `NODE_ENV` | `production` activa cookie `__Host-` con `Secure` y HSTS | desarrollo |
 | `PORT` / `HOST` | Puerto y dirección de escucha | `3000` / `127.0.0.1` |
 | `TRUST_PROXY` | `1` si hay un proxy propio delante (usa `X-Forwarded-For`) | `0` |
+| `TRUST_PROXY_HOPS` | Cuántos proxies propios hay delante. La IP se lee **desde la derecha** de `X-Forwarded-For`, porque la izquierda la puede inventar el cliente. Si es menor que el real, varios usuarios comparten IP (seguro pero estricto). Si es mayor, se puede falsificar. Ajústalo mirando el campo `xff` de los registros `auth.login_failed` | `1` |
 | `COOKIE_SECURE` | Fuerza el atributo `Secure` | `1` en producción |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Primer administrador (contraseña de al menos 12 caracteres). **Obligatorias en producción** | aleatoria en desarrollo |
 | `PAYMENT_WEBHOOK_SECRET` | Firma de webhooks de la pasarela sandbox (al menos 32 caracteres) | aleatoria por proceso |

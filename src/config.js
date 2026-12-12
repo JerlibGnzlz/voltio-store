@@ -33,6 +33,8 @@ export const config = Object.freeze({
   publicDir: path.join(root, 'public'),
   // Solo confiar en X-Forwarded-For si hay un proxy propio delante.
   trustProxy: env.TRUST_PROXY === '1',
+  // Cuántos proxies propios hay delante (cada uno añade la IP de quien le habló al final de X-Forwarded-For).
+  trustProxyHops: int(env.TRUST_PROXY_HOPS, 1),
   cookieSecure: env.COOKIE_SECURE ? env.COOKIE_SECURE === '1' : isProd,
   // Si no se define, se genera uno aleatorio por proceso (suficiente para la pasarela sandbox).
   webhookSecret: env.PAYMENT_WEBHOOK_SECRET || crypto.randomBytes(32).toString('hex'),
@@ -50,7 +52,9 @@ export const config = Object.freeze({
   sessionMaxMs: 12 * 60 * 60 * 1000,
   maxBody: 100 * 1024,
   maxUpload: 2 * 1024 * 1024,
-  pendingOrderTtlMs: 30 * 60 * 1000,
+  // Reserva de stock sin pagar: corta en sandbox. Stripe Checkout exige sesiones de al menos 30 min.
+  pendingOrderTtlMs: stripeKey ? 31 * 60 * 1000 : 5 * 60 * 1000,
+  maxPendingOrdersPerUser: 2,
   // scrypt, parámetros recomendados por OWASP (N=2^15, r=8, p=3)
   scrypt: { N: 2 ** 15, r: 8, p: 3 },
 });

@@ -2,6 +2,7 @@ import { db } from '../lib/db.js';
 import { html, money, fmtDate } from '../lib/html.js';
 import { parseId, intRange, text } from '../lib/validate.js';
 import { csrfField } from '../views/layout.js';
+import { allow } from '../lib/ratelimit.js';
 
 const SORTS = { new: 'created_at DESC, id DESC', price_asc: 'price_cents ASC, id', price_desc: 'price_cents DESC, id', name: 'name COLLATE NOCASE' };
 const PAGE = 12;
@@ -53,7 +54,7 @@ ${page < pages ? html` <a href="${link(page + 1)}">Siguiente »</a>` : ''}</p>`)
     const id = parseId(ctx.params.id);
     const p = id && db.prepare('SELECT * FROM products WHERE id = ?').get(id);
     if (!p) return ctx.notFound();
-    const reviews = db.prepare(`SELECT r.rating, r.body, r.created_at, u.name FROM reviews r JOIN users u ON u.id = r.user_id
+    const reviews = db.prepare(`SELECT r.id, r.rating, r.body, r.created_at, u.name FROM reviews r JOIN users u ON u.id = r.user_id
       WHERE r.product_id = ? ORDER BY r.created_at DESC LIMIT 100`).all(id);
     const avg = reviews.length ? (reviews.reduce((s, x) => s + x.rating, 0) / reviews.length).toFixed(1) : null;
     const mine = ctx.user && db.prepare('SELECT 1 FROM reviews WHERE product_id = ? AND user_id = ?').get(id, ctx.user.id);
@@ -68,7 +69,8 @@ ${p.stock > 0 ? html`<form method="post" action="/cart/add">${csrfField(ctx)}<in
 <section><h2>Reseñas ${avg ? html`<span class="muted">(${avg} / 5 · ${reviews.length})</span>` : ''}</h2>
 ${reviews.length === 0 ? html`<p class="muted">Aún no hay reseñas.</p>` : ''}
 ${reviews.map((v) => html`<div class="review"><strong>${'★'.repeat(v.rating)}${'☆'.repeat(5 - v.rating)}</strong>
-<span class="muted"> ${v.name || 'Cliente'} · ${fmtDate(v.created_at)}</span><p>${v.body}</p></div>`)}
+<span class="muted"> ${v.name || 'Cliente'} · ${fmtDate(v.created_at)}</span><p>${v.body}</p>
+${ctx.user?.role === 'admin' ? html`<form method="post" action="/admin/reviews/${v.id}/delete" class="inline">${csrfField(ctx)}<button type="submit" class="danger">Borrar reseña</button></form>` : ''}</div>`)}
 ${ctx.user
     ? (mine ? html`<p class="muted">Ya publicaste una reseña para este producto.</p>`
       : html`<h3>Escribe tu reseña</h3><form method="post" action="/products/${p.id}/reviews">${csrfField(ctx)}
@@ -81,6 +83,7 @@ ${ctx.user
   r.post('/products/:id/reviews', (ctx) => {
     const id = parseId(ctx.params.id);
     if (!id || !db.prepare('SELECT 1 FROM products WHERE id = ?').get(id)) return ctx.notFound();
+    if (!allow(`review:${ctx.user.id}`, 5, 10 * 60 * 1000)) return ctx.text(429, 'Demasiadas reseñas. Intenta más tarde.');
     const rating = intRange(ctx.body.rating, 1, 5);
     const body = text(ctx.body.body, { min: 3, max: 1000, multiline: true });
     if (!rating || !body) {

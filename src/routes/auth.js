@@ -2,7 +2,7 @@ import { db } from '../lib/db.js';
 import { html } from '../lib/html.js';
 import { hashPassword, verifyPassword, passwordProblem, DUMMY_HASH } from '../lib/password.js';
 import { isEmail, text } from '../lib/validate.js';
-import { allow } from '../lib/ratelimit.js';
+import { allow, peek, record } from '../lib/ratelimit.js';
 import { log } from '../lib/log.js';
 import { csrfField, fieldError } from '../views/layout.js';
 
@@ -27,7 +27,7 @@ export default function (r) {
   r.get('/register', { public: true }, (ctx) => (ctx.user ? ctx.redirect('/') : ctx.page(200, 'Registro', registerForm(ctx))));
 
   r.post('/register', { public: true }, async (ctx) => {
-    if (!allow(`reg:${ctx.ip}`, 10, 60 * 60 * 1000)) return ctx.text(429, 'Demasiados registros. Intenta más tarde.');
+    if (!allow(`reg:${ctx.ip}`, 10, 60 * 60 * 1000) || !allow('reg:all', 200, 60 * 60 * 1000)) return ctx.text(429, 'Demasiados registros. Intenta más tarde.');
     const email = text(ctx.body.email, { min: 3, max: 254 })?.toLowerCase();
     const { password, password2 } = ctx.body;
     const fail = (errors) => { ctx.flash('error', 'Revisa los campos marcados.'); return ctx.page(400, 'Registro', registerForm(ctx, email || '', errors)); };
@@ -36,25 +36,29 @@ export default function (r) {
     if (problem) return fail({ password: problem });
     if (password !== password2) return fail({ password2: 'Las contraseñas no coinciden.' });
     const hash = await hashPassword(password);
+    // Misma respuesta (estado, mensaje y redirección) exista o no el correo: no hay oráculo de enumeración.
+    // Tampoco se inicia sesión automáticamente; el usuario entra por /login.
     try {
       // El rol nunca viene del cliente: siempre 'customer' (anti mass-assignment).
       const id = Number(db.prepare("INSERT INTO users (email,password_hash,role,created_at) VALUES (?,?, 'customer', ?)")
         .run(email, hash, Date.now()).lastInsertRowid);
       log('auth.register', { userId: id });
-      ctx.login(id);
-      ctx.flash('ok', 'Cuenta creada. ¡Bienvenido!');
-      return ctx.redirect('/');
     } catch (e) {
-      if (/UNIQUE/.test(e.message)) return fail({ email: 'No se pudo crear la cuenta con esos datos.' }); // sin confirmar si el email existe
-      throw e;
+      if (!/UNIQUE/.test(e.message)) throw e;
+      log('auth.register_duplicate', { ip: ctx.ip });
     }
+    ctx.flash('ok', 'Solicitud recibida. Si el correo es nuevo, tu cuenta ya está creada: inicia sesión.');
+    return ctx.redirect('/login');
   });
 
   r.post('/login', { public: true }, async (ctx) => {
     const email = text(ctx.body.email, { min: 3, max: 254 })?.toLowerCase() || '';
     const password = typeof ctx.body.password === 'string' ? ctx.body.password.slice(0, 128) : '';
     // Anti fuerza bruta / credential stuffing: por IP+email y por IP.
-    if (!allow(`login:${ctx.ip}:${email}`, 5, 15 * 60 * 1000) || !allow(`loginip:${ctx.ip}`, 30, 15 * 60 * 1000)) {
+    // Tres límites: por IP+cuenta, por IP y por cuenta (este último no depende de la IP, así que
+    // una IP falsificada o compartida no permite adivinar contraseñas sin freno). Solo cuentan los fallos.
+    if (!allow(`login:${ctx.ip}:${email}`, 5, 15 * 60 * 1000) || !allow(`loginip:${ctx.ip}`, 100, 15 * 60 * 1000)
+      || (email && peek(`acct:${email}`) >= 20)) {
       log('auth.rate_limited', { ip: ctx.ip });
       return ctx.text(429, 'Demasiados intentos. Espera unos minutos.');
     }
@@ -62,7 +66,9 @@ export default function (r) {
     // Siempre se ejecuta scrypt (con hash ficticio si no existe) para no filtrar usuarios por tiempo.
     const ok = await verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
     if (!user || !ok) {
-      log('auth.login_failed', { ip: ctx.ip });
+      if (email) record(`acct:${email}`, 15 * 60 * 1000);
+      // xff (recortado) permite ajustar TRUST_PROXY_HOPS mirando los registros.
+      log('auth.login_failed', { ip: ctx.ip, xff: String(ctx.req.headers['x-forwarded-for'] || '').slice(0, 200) });
       ctx.flash('error', 'Email o contraseña incorrectos.'); // mensaje genérico
       return ctx.page(401, 'Iniciar sesión', loginForm(ctx, email));
     }
