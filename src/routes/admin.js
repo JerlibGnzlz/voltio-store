@@ -140,6 +140,16 @@ ${rows.map((p) => html`<tr><td><img src="${p.image}" alt="" width="60"></td><td>
     ctx.redirect('/admin/products');
   });
 
+  r.post('/admin/reviews/:id/delete', A, (ctx) => {
+    const id = parseId(ctx.params.id);
+    const rv = id && db.prepare('SELECT product_id FROM reviews WHERE id = ?').get(id);
+    if (!rv) return ctx.notFound();
+    db.prepare('DELETE FROM reviews WHERE id = ?').run(id);
+    log('admin.review_deleted', { adminId: ctx.user.id, reviewId: id });
+    ctx.flash('ok', 'Reseña eliminada.');
+    ctx.redirect(`/products/${rv.product_id}`);
+  });
+
   r.get('/admin/orders', A, (ctx) => {
     const rows = db.prepare('SELECT o.id,o.status,o.total_cents,o.created_at,u.email FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT 500').all();
     ctx.page(200, 'Pedidos', html`<h1>Todos los pedidos</h1><table><thead><tr><th>#</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th></tr></thead><tbody>
