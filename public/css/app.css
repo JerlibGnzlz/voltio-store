@@ -29,3 +29,7 @@ th,td{border-bottom:1px solid #e2e8f0;padding:.5rem;text-align:left;vertical-ali
 .review{border-top:1px solid #e2e8f0;padding:.5rem 0}
 .sandbox{border:2px dashed #f59e0b;background:#fffbeb;padding:1rem;border-radius:8px}
 .pager{margin-top:1rem}.pager a{margin-right:.75rem}
+input:user-invalid,textarea:user-invalid,select:user-invalid,input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#dc2626;background:#fef2f2}
+input:user-valid,textarea:user-valid{border-color:#16a34a}
+.field-error{color:#b91c1c;font-size:.9rem;margin:.2rem 0 0}
+.hint{color:#64748b;font-size:.85rem;margin:.2rem 0 0}

@@ -8,49 +8,68 @@ import { parseId, parsePrice, intRange, text } from '../lib/validate.js';
 import { sniffImage } from '../lib/multipart.js';
 import { STATUS_LABEL } from '../lib/orders.js';
 import { log } from '../lib/log.js';
-import { csrfField } from '../views/layout.js';
+import { csrfField, fieldError } from '../views/layout.js';
 import { orderDetail } from './orders.js';
 
 const A = { admin: true };
 const AM = { admin: true, multipart: true };
 const uploadsDir = () => path.join(config.dataDir, 'uploads');
 
-function productForm(ctx, p = {}, action, title) {
+const PRICE_PATTERN = '[0-9]{1,7}([.,][0-9]{1,2})?';
+
+function productForm(ctx, p = {}, action, title, errors = {}) {
+  const bad = (k) => (errors[k] ? html`aria-invalid="true" aria-describedby="err-${k}"` : '');
   return html`<section class="narrow"><h1>${title}</h1>
 <form method="post" action="${action}" enctype="multipart/form-data">${csrfField(ctx)}
-<label for="name">Nombre</label><input id="name" name="name" maxlength="120" required value="${p.name ?? ''}">
-<label for="description">Descripción</label><textarea id="description" name="description" rows="4" maxlength="2000">${p.description ?? ''}</textarea>
-<label for="price">Precio (USD)</label><input id="price" name="price" inputmode="decimal" required value="${p.price_cents !== undefined ? (p.price_cents / 100).toFixed(2) : ''}">
-<label for="stock">Stock</label><input id="stock" name="stock" type="number" min="0" max="100000" required value="${p.stock ?? 0}">
-<label for="category">Categoría</label><input id="category" name="category" maxlength="40" value="${p.category ?? ''}">
+<label for="name">Nombre</label><input id="name" name="name" minlength="2" maxlength="120" required value="${p.name ?? ''}" ${bad('name')}>${fieldError(errors, 'name')}
+<label for="description">Descripción</label><textarea id="description" name="description" rows="4" maxlength="2000" ${bad('description')}>${p.description ?? ''}</textarea>${fieldError(errors, 'description')}
+<label for="price">Precio (USD)</label><input id="price" name="price" inputmode="decimal" required pattern="${PRICE_PATTERN}" title="Número mayor que 0 con hasta 2 decimales, por ejemplo 19.99" value="${p.price ?? ''}" ${bad('price')}>
+${errors.price ? fieldError(errors, 'price') : html`<p class="hint">Mayor que 0, hasta 2 decimales. Ejemplo: 19.99</p>`}
+<label for="stock">Stock</label><input id="stock" name="stock" type="number" min="0" max="100000" step="1" required value="${p.stock ?? 0}" ${bad('stock')}>${fieldError(errors, 'stock')}
+<label for="category">Categoría</label><input id="category" name="category" maxlength="40" value="${p.category ?? ''}" ${bad('category')}>${fieldError(errors, 'category')}
 <label for="image">Imagen (PNG, JPG o WEBP, máx. 2 MB)</label>
 ${p.image ? html`<img src="${p.image}" alt="Imagen actual" width="120">` : ''}
-<input id="image" name="image" type="file" accept="image/png,image/jpeg,image/webp">
+<input id="image" name="image" type="file" accept="image/png,image/jpeg,image/webp" ${bad('image')}>${fieldError(errors, 'image')}
 <p><button type="submit">Guardar</button> <a href="/admin/products">Cancelar</a></p></form></section>`;
 }
 
-/** Valida los campos y guarda la imagen (verificando la firma real del archivo). */
+/** Valida los campos y devuelve { errors, data }. La imagen se guarda en disco solo si todo es válido. */
 function readProduct(ctx) {
-  const name = text(ctx.body.name, { min: 1, max: 120 });
+  const errors = {};
+  const s = (v) => (typeof v === 'string' ? v : '');
+  const name = text(ctx.body.name, { min: 2, max: 120 });
+  if (name === null) errors.name = s(ctx.body.name).trim().length < 2 ? 'El nombre debe tener entre 2 y 120 caracteres.' : 'El nombre no es válido (máx. 120 caracteres, sin caracteres de control).';
   const description = text(ctx.body.description, { max: 2000, multiline: true });
+  if (description === null) errors.description = 'La descripción no es válida (máx. 2000 caracteres).';
   const price = parsePrice(ctx.body.price);
+  if (price === null) errors.price = 'Ingresa un precio válido con hasta 2 decimales, por ejemplo 19.99.';
+  else if (price <= 0) errors.price = 'El precio debe ser mayor que 0.';
   const stock = intRange(ctx.body.stock, 0, 100000);
+  if (stock === null) errors.stock = 'El stock debe ser un número entero entre 0 y 100000.';
   const category = text(ctx.body.category, { max: 40 });
-  if (name === null || description === null || price === null || stock === null || category === null) {
-    return { error: 'Revisa los campos: nombre, precio (ej. 19.99), stock y textos válidos.' };
-  }
-  let image = null;
+  if (category === null) errors.category = 'La categoría no es válida (máx. 40 caracteres).';
+  let ext = null;
   const f = ctx.files.image;
   if (f) {
-    if (f.data.length > config.maxUpload) return { error: 'La imagen supera 2 MB.' };
-    const ext = sniffImage(f.data);
-    if (!ext) return { error: 'Formato de imagen no permitido (solo PNG, JPG o WEBP).' };
+    if (f.data.length > config.maxUpload) errors.image = 'La imagen supera los 2 MB.';
+    else if (!(ext = sniffImage(f.data))) errors.image = 'Formato no permitido. Sube un archivo PNG, JPG o WEBP válido.';
+  }
+  if (Object.keys(errors).length) return { errors };
+  let image = null;
+  if (ext) {
     // Nombre aleatorio generado por el servidor: se ignora el nombre original del archivo.
     const file = `${crypto.randomBytes(16).toString('hex')}.${ext}`;
     fs.writeFileSync(path.join(uploadsDir(), file), f.data, { mode: 0o600 });
     image = `/uploads/${file}`;
   }
-  return { name, description, price, stock, category, image };
+  return { errors, data: { name, description, price, stock, category, image } };
+}
+
+/** Valores escritos por el usuario, para volver a mostrar el formulario sin perderlos. */
+function typed(ctx, image) {
+  const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  return { name: s(ctx.body.name, 200), description: s(ctx.body.description, 2100), price: s(ctx.body.price, 20),
+    stock: s(ctx.body.stock, 12), category: s(ctx.body.category, 80), image };
 }
 
 function removeUpload(image) {
@@ -74,8 +93,11 @@ ${rows.map((p) => html`<tr><td><img src="${p.image}" alt="" width="60"></td><td>
   r.get('/admin/products/new', A, (ctx) => ctx.page(200, 'Nuevo producto', productForm(ctx, {}, '/admin/products', 'Nuevo producto')));
 
   r.post('/admin/products', AM, (ctx) => {
-    const v = readProduct(ctx);
-    if (v.error) { ctx.flash('error', v.error); return ctx.redirect('/admin/products/new'); }
+    const { errors, data: v } = readProduct(ctx);
+    if (v === undefined) {
+      ctx.flash('error', 'Revisa los campos marcados.');
+      return ctx.page(400, 'Nuevo producto', productForm(ctx, typed(ctx, ''), '/admin/products', 'Nuevo producto', errors));
+    }
     const id = Number(db.prepare('INSERT INTO products (name,description,price_cents,stock,category,image,created_at) VALUES (?,?,?,?,?,?,?)')
       .run(v.name, v.description, v.price, v.stock, v.category, v.image ?? '/static/img/placeholder.svg', Date.now()).lastInsertRowid);
     log('admin.product_created', { adminId: ctx.user.id, productId: id });
@@ -87,15 +109,18 @@ ${rows.map((p) => html`<tr><td><img src="${p.image}" alt="" width="60"></td><td>
     const id = parseId(ctx.params.id);
     const p = id && db.prepare('SELECT * FROM products WHERE id = ?').get(id);
     if (!p) return ctx.notFound();
-    ctx.page(200, 'Editar producto', productForm(ctx, p, `/admin/products/${id}`, 'Editar producto'));
+    ctx.page(200, 'Editar producto', productForm(ctx, { ...p, price: (p.price_cents / 100).toFixed(2) }, `/admin/products/${id}`, 'Editar producto'));
   });
 
   r.post('/admin/products/:id', AM, (ctx) => {
     const id = parseId(ctx.params.id);
     const p = id && db.prepare('SELECT * FROM products WHERE id = ?').get(id);
     if (!p) return ctx.notFound();
-    const v = readProduct(ctx);
-    if (v.error) { ctx.flash('error', v.error); return ctx.redirect(`/admin/products/${id}/edit`); }
+    const { errors, data: v } = readProduct(ctx);
+    if (v === undefined) {
+      ctx.flash('error', 'Revisa los campos marcados.');
+      return ctx.page(400, 'Editar producto', productForm(ctx, typed(ctx, p.image), `/admin/products/${id}`, 'Editar producto', errors));
+    }
     db.prepare('UPDATE products SET name=?, description=?, price_cents=?, stock=?, category=?, image=? WHERE id=?')
       .run(v.name, v.description, v.price, v.stock, v.category, v.image ?? p.image, id);
     if (v.image) removeUpload(p.image);

@@ -5,6 +5,11 @@ export function csrfField(ctx) {
   return html`<input type="hidden" name="_csrf" value="${ctx.csrfToken()}">`;
 }
 
+/** Mensaje de error bajo un campo (accesible con role="alert"). */
+export function fieldError(errors, key) {
+  return errors?.[key] ? html`<p class="field-error" id="err-${key}" role="alert">${errors[key]}</p>` : '';
+}
+
 export function errorPage(code, msg) {
   return html`<section class="narrow"><h1>${code}</h1><p>${msg}</p><p><a href="/">Volver al catálogo</a></p></section>`;
 }
